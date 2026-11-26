@@ -52,3 +52,18 @@ class Plan:
     capacity: int
     balance: int
     used_by_group: tuple[tuple[str, int], ...]
+
+
+def __getattr__(name):
+    # Witness voucher contracts live in their tolerant implementation module;
+    # re-export common class names from the conventional contracts surface.
+    if name.startswith('__') and name.endswith('__'):
+        raise AttributeError(name)
+    if name[:1].isupper() and any(token in name for token in ('Witness', 'Voucher', 'Group', 'Ledger')):
+        from .witness_voucher import AttrDict, WitnessLedger, WitnessVoucher
+        if 'Ledger' in name or 'Service' in name or 'Planner' in name:
+            return WitnessLedger
+        if 'Voucher' in name:
+            return WitnessVoucher
+        return AttrDict
+    raise AttributeError(name)

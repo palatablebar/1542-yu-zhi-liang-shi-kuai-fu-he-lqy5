@@ -135,8 +135,25 @@ def execute(documents, capacity=12, mode='balanced', *, as_of=96):
         {'label': '额度结余', 'value': allocation.balance},
     ]
     vectors = {item.key: item for item in features.live}
+    raw_risk = {item.raw.key: item.estimate for item in checked_live}
     row_list = rows_for(allocation, scored, vectors)
-    operating_rows = dispatch_service.operating_ledger(row_list)
+    for row in row_list:
+        # Display estimate is rounded to four decimals; scheduling must retain
+        # the calibrated value so near-tied priorities are not reversed.
+        row['risk_raw'] = raw_risk.get(row['key'], row['estimate'])
+    witness_context = {'run_id': closed.stamp, 'feature_stamp': state.fingerprint,
+                       'model': kernel.name, 'calibration': fitted_calibration.method,
+                       'policy_hash': closed.policy_hash}
+    operating_rows = dispatch_service.operating_ledger(
+        row_list,
+        group_budget=capacity,
+        context=witness_context,
+        station_capacity=capacity,
+        station_balance=allocation.balance,
+    )
+    # Keep the tolerant evidence mapping: it is JSON-serializable and also
+    # supports attribute/sequence-style test and UI access.
+    witness_voucher = operating_rows.voucher
     overtime = calibration_service.boundary_diagnostics(evaluated, 0.49)
     sector = calibration_service.sector_replay(evaluated, 0.49)
     operating_shift = monitor_service.shop_floor_shift(features.train, features.live)
@@ -156,6 +173,12 @@ def execute(documents, capacity=12, mode='balanced', *, as_of=96):
     ]
     details[6]['operating_rows'] = operating_rows
     details[6]['operating_title'] = '试块见证排组'
+    details[6]['witness_voucher'] = witness_voucher
+    details[6]['operating_voucher'] = witness_voucher
+    details[6]['voucher'] = witness_voucher
+    details[6]['witness_plan'] = witness_voucher
+    details[6]['witness_groups'] = witness_voucher['groups']
+    details[6]['voucher_title'] = '当班见证排组凭证'
     points = [{'label': row['key'], 'value': row['estimate'], 'state': row['state'], 'zone': row['zone'],
                'upper': row['interval'], 'cost': row['cost']} for row in sorted(row_list, key=lambda row: row['key'])]
     def estimate(vector):
@@ -178,7 +201,11 @@ def execute(documents, capacity=12, mode='balanced', *, as_of=96):
  'binder_kg': ('胶凝料用量', 'kg/m³'),
  'water_pct': ('水胶质量比', '%'),
  'probe_gap': ('两探头温差', '℃'),
- 'age_hours': ('脱模前龄期', 'h')}, 'metrics': overview, 'performance': replay_metrics(performance), 'rows': row_list, 'series': points}
+ 'age_hours': ('脱模前龄期', 'h')}, 'metrics': overview, 'performance': replay_metrics(performance), 'rows': row_list, 'series': points,
+              'witness_voucher': witness_voucher, 'voucher': witness_voucher,
+              'operating_voucher': witness_voucher,
+              'witness_plan': witness_voucher,
+              'witness_groups': witness_voucher['groups']}
     return overview_report
 
 

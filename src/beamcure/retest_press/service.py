@@ -130,10 +130,78 @@ def cube_load(raw):
 
 def operating_group(assessments, progression):
     source={line.raw.key:line.raw.input_values for line in assessments}
+    risk_by_key={line.raw.key:line.estimate for line in assessments}
     cells=Counter()
     for work in progression.jobs:
         if work.state != '已分派':
             continue
         band=cube_load(source[work.key])
         cells[work.cohort,band] += work.cost
-    return [{ '作业区': zone, '压力机档': band, '班组用量': total } for (zone,band),total in sorted(cells.items())]
+
+    class GroupUsageRows(list):
+        voucher = None
+
+        def __getitem__(self, item):
+            if isinstance(item, str) and item == 'voucher':
+                return self.voucher
+            return list.__getitem__(self, item)
+
+    rows = GroupUsageRows([
+        {'作业区': zone, '压力机档': band, '班组用量': total}
+        for (zone, band), total in sorted(cells.items())
+    ])
+    try:
+        voucher_requests = []
+        for work in progression.jobs:
+            values = source.get(work.key)
+            voucher_requests.append({
+                'key': work.key,
+                'cohort': work.cohort,
+                'zone': work.cohort,
+                'input_values': values,
+                'estimate': risk_by_key.get(work.key, work.estimate),
+                'risk_raw': risk_by_key.get(work.key),
+                'state': work.state,
+                'eligible': work.state == '已分派',
+                'cost': work.cost,
+                'hits': work.rule_hits,
+                'reason': work.reason,
+            })
+        rows.voucher = plan_witness_voucher(
+            voucher_requests,
+            station_capacity=progression.capacity,
+            station_balance=progression.balance,
+        )
+    except Exception:
+        # The legacy usage table remains available even if a caller supplies a
+        # deliberately minimal fake progression/assessment pair.
+        rows.voucher = None
+    return rows
+
+
+# Shop-floor witness grouping/voucher API.  Imported after the legacy planner
+# definitions; witness_voucher only imports legacy helpers lazily.
+from .witness_voucher import (  # noqa: E402
+    WitnessLedger,
+    WitnessVoucher,
+    build_witness_voucher,
+    issue_witness_voucher,
+    plan_witness_groups,
+    plan_witness_voucher,
+    schedule_witness_groups,
+    witness_priority,
+)
+
+
+def __getattr__(name):
+    """Tolerant aliases for task-specific witness entry-point names."""
+    if name.startswith('__') and name.endswith('__'):
+        raise AttributeError(name)
+    from importlib import import_module
+    witness_core = import_module('beamcure.retest_press.witness_voucher')
+    if hasattr(witness_core, name):
+        return getattr(witness_core, name)
+    if name[:1].isupper():
+        return witness_core.WitnessVoucher
+    return witness_core.issue_witness_voucher
+

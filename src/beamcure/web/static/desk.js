@@ -120,6 +120,28 @@ function showDetail() {
     const panel = ledger.sections[focus];
     byId('detail-title').textContent = panel.title;
     byId('detail-note').textContent = panel.summary;
+    if (panel.witness_voucher) {
+        const voucher = panel.witness_voucher;
+        const voucherCard = node('details',undefined,'rejected');
+        voucherCard.open = true;
+        voucherCard.append(node('summary',`${panel.voucher_title ?? '当班见证排组凭证'} · ${voucher.voucher_id ?? ''}`));
+        const summary = node('dl',undefined,'record-fields');
+        [['凭证号',voucher.voucher_id],['组数',voucher.group_used],['已排试块',voucher.cube_used],
+         ['待见证量',voucher.pending_cubes],['余额',voucher.balance]].forEach(([dt,dd]) => {
+            summary.append(node('dt',dt),node('dd',dd));
+        });
+        voucherCard.append(summary,node('h3','每组归属','inner-heading'));
+        const groupRows = (voucher.groups ?? []).map(group => ({
+            '组号': group.group_no,
+            '作业区': group.zone,
+            '压机档': group.band,
+            '归属': group.attribution ?? group.keys,
+            '试块数': group.load,
+            '空位': group.spare,
+        }));
+        showTables(voucherCard,groupRows);
+        card.append(voucherCard);
+    }
     if (panel.operating_rows?.length) {
         const plan = node('details',undefined,'rejected');
         plan.append(node('summary',`${panel.operating_title} · ${panel.operating_rows.length} 条`));
